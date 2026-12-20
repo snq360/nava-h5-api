@@ -99,7 +99,7 @@ function check(name, cond, detail) {
   check('validate rejects missing base', providers.validateBase({ baseURL: '' }).ok === false);
   check('validate rejects missing model', providers.validate({ baseURL: 'https://x/v1', model: '' }).ok === false);
   check('no custom preset export', typeof providers.listPresets === 'undefined');
-  const src = providers.builtInSource({ service: { label: '内置', baseURL: 'https://apihub.agnes-ai.com/v1', model: 'm1', apiKey: 'secret' } });
+  const src = providers.builtInSource({ service: { label: '内置', baseURL: 'https://apihub.agnes-ai.cn/v1', model: 'm1', apiKey: 'secret' } });
   check('builtInSource maps service fields', src && src.id === 'builtin' && src.model === 'm1' && src.apiKey === 'secret');
   check('builtInSource null without base', providers.builtInSource({ service: { baseURL: '' } }) === null);
   check('config service apiKey empty', config.service.apiKey === '');
