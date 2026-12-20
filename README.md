@@ -1,6 +1,6 @@
 # NAVA 对话助手
 
-纯静态、手机优先的 HTML5 对话应用。内置 Agnes OpenAI 兼容服务（地址与密钥由本地构建配置注入，界面不开放输入），`/models` 自动拉取并可选模型，聊天走 `/chat/completions` 流式接口；远程不可用时本地规则引擎自动兜底。提供内置 Agent 面板、有界 Web Worker 并发任务队列，以及额度与激励广告安全流程。
+纯静态、手机优先的 HTML5 对话应用。内置 Agnes OpenAI 兼容国内镜像（地址与密钥由本地构建配置注入，界面不开放输入），`/models` 自动拉取并可选模型，聊天走 `/chat/completions` 流式接口；远程不可用时本地规则引擎自动兜底。提供内置 Agent 面板、有界 Web Worker 并发任务队列，以及额度与激励广告安全流程。
 
 公开署名：`snq360`。
 
@@ -32,6 +32,8 @@ js/providers.js         OpenAI 兼容适配层、SSE 解析、错误分类与重
 js/sdk-bridge.js        宿主 SDK 握手、KV、广告、内购探测桥接
 js/app.js               应用控制器、模型选择与发送流水线
 test/smoke.js           Node 冒烟测试（无外部依赖）
+test/headless-check.js  离线 503 mock：模型缓存保留、错误状态与本地兜底
+test/live-headless-check.js 真实镜像：模型下拉数量与远程 SSE 回复检查
 LICENSE                 MIT
 ```
 
@@ -73,12 +75,12 @@ python3 -m http.server 8080
 
 ## 网络与跨域边界
 
-- 内置服务地址固定在 `js/config.js`；界面**不提供**自定义服务地址输入，也**不提供** API Key 输入框。
-- 模型 ID 只来自远程 `/models` 的真实返回，不在前端硬编码。
+- 内置服务地址固定在 `js/config.js`；界面**不提供**自定义服务地址输入，也**不提供** API Key 输入框。当前连接 `.cn` 国内镜像；旧 `.com` 国际站现场复核仍为 503，不应切换回 `api.agnes-ai.cn`（同 Key 返回无效令牌）。
+- 模型 ID 只来自远程 `/models` 的真实返回，不在前端硬编码；默认自动排除视频 / 图片类模型作为聊天首选。
 - 错误按 503/5xx 服务不可用、CORS 被拦截、网络不可达、401、429、超时分类；带状态码的 503 不会被误报为 CORS。浏览器不暴露状态码时，通用 `TypeError` 只能归类为网络不可达，界面如实提示 CORS 预检失败也可能表现为同类错误。
 - Builda SDK 暴露面不含通用 HTTP / fetch / 代理桥接；前端只能直接 `fetch`，不伪造代理绕过。
 - **不引入第三方公共 CORS 代理**：公共代理会中转请求体、模型名与密钥，扩大泄露面；CORS 只能由上游放开响应来源，或由可信后端 / 自建服务端代理解决。
-- 远程端点在交付时探测为 503；浏览器侧跨域响应头、模型列表 JSON 结构、流式分块与首 token 延迟均未在浏览器复核（见 `test/TEST_REPORT.md` 的未复核清单）。
+- `.cn` 镜像交付时已实测模型列表、预检 204、`Access-Control-Allow-Origin: *` 与 SSE chunk；首 token 延迟、线上 429/5xx 回退与真机宿主行为仍见 `test/TEST_REPORT.md` 的未复核清单。
 
 ## 密钥与仓库边界
 
@@ -94,9 +96,11 @@ python3 -m http.server 8080
 
 ```bash
 node test/smoke.js
+node test/headless-check.js
+node test/live-headless-check.js
 ```
 
-冒烟覆盖离线规则、额度规则、Agent 注册表、模型列表解析、离线模型缓存保留、错误分类（503/5xx、CORS、网络、401、429）、SSE 分片解析、请求体模型与消息顺序、重试资格分类、瞬时错误重试、401 / 中断不重试、队列边界与错误隔离、广告六种结果。无头浏览器检查核对视图导航标记、模型控件、Agent 卡片数量、密码输入框数量与应用级 JS 错误；详细记录见 `test/TEST_REPORT.md`。
+冒烟覆盖离线规则、额度规则、Agent 注册表、模型列表解析、离线模型缓存保留、错误分类（503/5xx、CORS、网络、401、429）、SSE 分片解析、请求体模型与消息顺序、重试资格分类、瞬时错误重试、401 / 中断不重试、队列边界与错误隔离、广告六种结果。离线无头检查核对 503 mock 下的缓存保留、错误状态与本地兜底；真实无头检查核对镜像模型下拉数量和远程 SSE 回复；详细记录见 `test/TEST_REPORT.md`。
 
 ## 许可
 
