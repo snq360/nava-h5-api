@@ -15,6 +15,13 @@
     try { return value == null ? fallback : JSON.parse(value); } catch { return fallback; }
   }
 
+  function formatFailureTime(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('zh-CN', { hour12: false });
+  }
+
   function App() {
     this.sdk = window.NOVA.sdk;
     this.brain = window.NOVA.brain;
@@ -31,6 +38,9 @@
       wallet: { coins: 0 },
       remoteModels: [],
       modelId: '',
+      modelError: null,
+      modelsCached: false,
+      modelStatusText: '',
       busy: false
     };
     this.worker = null;
@@ -68,11 +78,18 @@
       modelId: this.state.modelId
     };
     await this.sdk.kv.set(cfg.storageKeys.settings, JSON.stringify(payload));
+    const modelCache = {
+      models: this.state.remoteModels,
+      modelId: this.state.modelId,
+      cached: this.state.modelsCached,
+      error: this.state.modelError
+    };
+    await this.sdk.kv.set(cfg.storageKeys.modelCache, JSON.stringify(modelCache));
   };
 
   App.prototype.loadState = async function () {
-    const raw = await this.sdk.kv.get(cfg.storageKeys.settings);
-    const saved = readJson(raw, null);
+    const saved = readJson(await this.sdk.kv.get(cfg.storageKeys.settings), null);
+    const cache = readJson(await this.sdk.kv.get(cfg.storageKeys.modelCache), null);
     if (saved) {
       this.state.messages = Array.isArray(saved.messages) ? saved.messages : [];
       this.state.memory = saved.memory || {};
@@ -80,6 +97,12 @@
       this.state.wallet = saved.wallet || { coins: 0 };
       this.state.agentId = saved.agentId || this.agents.DEFAULT_ID;
       this.state.modelId = saved.modelId || '';
+    }
+    if (cache) {
+      this.state.remoteModels = Array.isArray(cache.models) ? cache.models : [];
+      this.state.modelId = cache.modelId || this.state.modelId;
+      this.state.modelError = cache.error || null;
+      this.state.modelsCached = !!cache.cached;
     }
   };
 
@@ -89,6 +112,10 @@
 
   App.prototype.modelSource = function () {
     return this.providers.builtInSource(window.NOVA_CONFIG, this.state.modelId);
+  };
+
+  App.prototype.selectedModel = function () {
+    return this.state.remoteModels.find((model) => model.id === this.state.modelId) || null;
   };
 
   App.prototype.renderQuota = function () {
@@ -119,6 +146,7 @@
     const select = el('model-select');
     if (!select) return;
     select.innerHTML = '';
+    select.dataset.cached = this.state.modelsCached ? 'true' : 'false';
     if (!this.state.remoteModels.length) {
       const opt = document.createElement('option');
       opt.value = '';
@@ -131,13 +159,25 @@
     this.state.remoteModels.forEach((model) => {
       const opt = document.createElement('option');
       opt.value = model.id;
-      opt.textContent = model.label;
+      opt.textContent = this.state.modelsCached ? model.label + '（离线缓存）' : model.label;
       select.appendChild(opt);
     });
-    if (!this.state.remoteModels.some((m) => m.id === this.state.modelId)) {
+    if (!this.selectedModel()) {
       this.state.modelId = this.state.remoteModels[0].id;
     }
     select.value = this.state.modelId;
+  };
+
+  App.prototype.renderModelStatus = function () {
+    const line = el('model-status');
+    if (line) line.classList.toggle('error', !!this.state.modelError);
+    if (this.state.modelError) {
+      const err = this.state.modelError;
+      const label = err.label || this.providers.ERROR_LABELS[err.kind] || err.kind;
+      this.setModelStatus('[' + label + '] 最后失败 ' + formatFailureTime(err.failedAt) + '：' + err.message);
+      return;
+    }
+    this.setModelStatus(this.state.modelStatusText || '');
   };
 
   App.prototype.setModelStatus = function (text) {
@@ -153,17 +193,26 @@
     const res = await this.providers.fetchModels(source);
     if (res.ok) {
       this.state.remoteModels = res.models;
-      if (!this.state.remoteModels.some((m) => m.id === this.state.modelId)) {
+      this.state.modelError = null;
+      this.state.modelsCached = false;
+      if (!this.selectedModel()) {
         this.state.modelId = this.state.remoteModels[0].id;
       }
-      this.renderModelSelect();
-      this.setModelStatus(res.detail);
+      this.state.modelStatusText = res.detail;
     } else {
-      this.state.remoteModels = [];
-      this.state.modelId = '';
-      this.renderModelSelect();
-      this.setModelStatus(res.detail);
+      // 接口失败时保留已缓存模型列表与选中模型，不清空下拉框。
+      this.state.modelError = {
+        kind: res.kind,
+        label: res.label,
+        status: res.status,
+        message: res.detail,
+        failedAt: res.failedAt
+      };
+      this.state.modelsCached = this.state.remoteModels.length > 0;
+      this.state.modelStatusText = res.detail;
     }
+    this.renderModelSelect();
+    this.renderModelStatus();
     if (select) select.disabled = false;
     this.renderSelfCheck();
     await this.saveState();
@@ -229,6 +278,14 @@
     }
   };
 
+  App.prototype.remoteModelState = function (source) {
+    const selected = this.selectedModel();
+    if (!source || !source.apiKey) return '未配置服务密钥；远程请求跳过，使用本地引擎。';
+    if (!selected) return '未选择有效模型；远程请求跳过，使用本地引擎。';
+    if (this.state.modelError) return '模型列表为离线缓存；远程当前不可用，使用本地引擎。';
+    return '已选择模型 ' + source.model;
+  };
+
   App.prototype.renderSelfCheck = function () {
     const source = this.modelSource();
     const entries = [
@@ -237,7 +294,7 @@
       ['额度状态', '剩余 ' + this.rules.remaining(this.state.quota, cfg.dailyFree) + ' 条'],
       ['内置服务', cfg.service.baseURL ? '地址已配置；界面不开放地址或密钥输入' : '未配置服务地址'],
       ['并发运行时', this.runtime.backend + '，上限 ' + this.runtime.maxConcurrency],
-      ['远程模型', source && source.model ? '已选择模型 ' + source.model : '未选择；远程请求将跳过，直接本地兜底']
+      ['远程模型', this.remoteModelState(source)]
     ];
     const checkList = el('check-list');
     if (!checkList) return;
@@ -328,7 +385,8 @@
 
     try {
       const source = this.modelSource();
-      const canRemote = source && source.model && source.apiKey;
+      const selected = this.selectedModel();
+      const canRemote = source && source.model && source.apiKey && selected && !this.state.modelError;
       if (canRemote) {
         try {
           const remote = await this.providers.chatWithFallbacks([source], history, {
@@ -338,11 +396,23 @@
           assistant.content = remote.text;
           assistant.source = 'remote';
         } catch (remoteErr) {
-          this.setStatus(remoteErr && remoteErr.message ? remoteErr.message : '远程服务不可用，已回退本地引擎。');
-          await this.localReply(assistant, text, history);
+          const kind = (remoteErr && remoteErr.kind) || 'no-source';
+          this.state.modelError = {
+            kind,
+            label: (remoteErr && remoteErr.label) || this.providers.ERROR_LABELS[kind] || '远程不可用',
+            status: (remoteErr && remoteErr.status) || 0,
+            message: (remoteErr && remoteErr.message) ? remoteErr.message : '远程服务不可用，已回退本地引擎。',
+            failedAt: Date.now()
+          };
+          this.state.modelsCached = this.state.remoteModels.length > 0;
+          this.renderModelSelect();
+          this.renderModelStatus();
+          await this.localReply(assistant, text, history, this.state.modelError.message);
+          await this.saveState();
         }
       } else {
-        await this.localReply(assistant, text, history);
+        const reason = this.state.modelError ? this.state.modelError.message : '当前没有可用的远程模型；已跳过远程请求并使用本地引擎。';
+        await this.localReply(assistant, text, history, reason);
       }
     } catch (e) {
       if (e && e.aborted) { this.setStatus('消息已取消。'); return; }
@@ -355,7 +425,7 @@
     this.renderQuota();
   };
 
-  App.prototype.localReply = async function (assistant, text, history) {
+  App.prototype.localReply = async function (assistant, text, history, note) {
     const reply = await this.brain.reply({
       text,
       history,
@@ -363,8 +433,12 @@
       signal: this.controller.signal,
       onChunk: (chunk) => { assistant.content += chunk; this.renderMessages(); }
     });
-    assistant.content = reply.text;
     assistant.source = reply.source;
+    assistant.content = reply.text;
+    if (note) {
+      assistant.note = note;
+      assistant.content = '【远程不可用】' + note + '\n\n' + reply.text;
+    }
   };
 
   App.prototype.watchAd = async function () {
