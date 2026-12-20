@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#15181d">
+  <title>NAVA 对话助手</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="builda-sdk.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <h1 class="app-title">NAVA 对话助手</h1>
+    <span id="quota-chip" class="chip">剩余消息 10</span>
+  </header>
+
+  <main class="app-main">
+    <section id="view-chat" class="view" aria-label="对话">
+      <div class="model-bar">
+        <label class="model-label" for="model-select">模型</label>
+        <select id="model-select" aria-label="选择模型"></select>
+        <button id="model-refresh" class="ghost-btn small" type="button">刷新模型</button>
+      </div>
+      <p id="model-status" class="setting-hint" role="status" aria-live="polite"></p>
+      <div id="message-list" class="message-list" aria-live="polite"></div>
+      <div class="composer">
+        <input id="message-input" class="composer-input" type="text" autocomplete="off" placeholder="输入消息…">
+        <button id="send-btn" class="primary-btn" type="button">发送</button>
+      </div>
+      <p id="status-line" class="status-line" role="status"></p>
+    </section>
+
+    <section id="view-agents" class="view" hidden aria-label="Agent">
+      <div id="agent-list" class="agent-list"></div>
+      <p id="agent-detail" class="agent-detail"></p>
+      <p id="service-status" class="service-status">内置服务状态由自检页展示。</p>
+    </section>
+
+    <section id="view-tasks" class="view" hidden aria-label="任务队列">
+      <div class="task-toolbar">
+        <button id="run-task-btn" class="ghost-btn small" type="button">运行当前 Agent 任务</button>
+        <button id="task-clear" class="ghost-btn small" type="button">清理已结束任务</button>
+      </div>
+      <p id="task-runtime" class="setting-hint" role="status" aria-live="polite"></p>
+      <div id="task-list" class="task-list"></div>
+    </section>
+
+    <section id="view-wallet" class="view" hidden aria-label="额度与自检">
+      <div class="wallet-card">
+        <div class="wallet-row">
+          <span>G 币余额</span>
+          <strong id="wallet-coins">0</strong>
+        </div>
+        <button id="ad-btn" class="primary-btn" type="button">观看激励广告获取消息</button>
+        <button id="exchange-btn" class="ghost-btn" type="button">兑换 5 条消息（10 G 币）</button>
+      </div>
+      <div id="system-info" class="setting-hint"></div>
+      <div id="check-list" class="check-list"></div>
+    </section>
+  </main>
+
+  <nav class="app-nav" aria-label="主导航">
+    <button id="nav-chat" class="nav-btn active" type="button">对话</button>
+    <button id="nav-agents" class="nav-btn" type="button">Agent</button>
+    <button id="nav-tasks" class="nav-btn" type="button">任务</button>
+    <button id="nav-wallet" class="nav-btn" type="button">额度</button>
+  </nav>
+
+  <script src="js/config.local.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/agents.js"></script>
+  <script src="js/brain.js"></script>
+  <script src="js/queue.js"></script>
+  <script src="js/providers.js"></script>
+  <script src="js/sdk-bridge.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
