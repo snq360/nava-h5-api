@@ -1,0 +1,20 @@
+# Builda toolchain, platform-managed state and local build output
+.builda-agent/
+builda.publish.json
+dist/
+*.zip
+
+# Dependencies and env
+node_modules/
+.env
+.env.*
+**/config.local.js
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Agent scratch
+AGENTS.md
+.claude/
