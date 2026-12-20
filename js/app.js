@@ -22,6 +22,10 @@
     return d.toLocaleTimeString('zh-CN', { hour12: false });
   }
 
+  function preferredModel(models) {
+    return models.find((model) => !/(video|image|img|vision|图片|视频)/i.test(model.id + ' ' + model.label)) || models[0];
+  }
+
   function App() {
     this.sdk = window.NOVA.sdk;
     this.brain = window.NOVA.brain;
@@ -163,7 +167,7 @@
       select.appendChild(opt);
     });
     if (!this.selectedModel()) {
-      this.state.modelId = this.state.remoteModels[0].id;
+      this.state.modelId = preferredModel(this.state.remoteModels).id;
     }
     select.value = this.state.modelId;
   };
@@ -196,7 +200,7 @@
       this.state.modelError = null;
       this.state.modelsCached = false;
       if (!this.selectedModel()) {
-        this.state.modelId = this.state.remoteModels[0].id;
+        this.state.modelId = preferredModel(this.state.remoteModels).id;
       }
       this.state.modelStatusText = res.detail;
     } else {
