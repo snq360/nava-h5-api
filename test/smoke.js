@@ -9,6 +9,7 @@ require('../js/brain.js');
 require('../js/queue.js');
 require('../js/providers.js');
 require('../js/sdk-bridge.js');
+require('../js/app.js');
 
 const brain = window.NOVA.brain;
 const rules = window.NOVA.rules;
@@ -103,6 +104,17 @@ function check(name, cond, detail) {
   check('builtInSource null without base', providers.builtInSource({ service: { baseURL: '' } }) === null);
   check('config service apiKey empty', config.service.apiKey === '');
 
+  const c503 = providers.classifyError(503, 'upstream connect error');
+  check('503 classified as server rather than CORS', c503.kind === 'server' && c503.kind !== 'cors-blocked' && /503/.test(c503.message));
+  const c401 = providers.classifyError(401, 'unauthorized');
+  check('401 classified as auth', c401.kind === 'auth' && c401.label === providers.ERROR_LABELS.auth);
+  const c429 = providers.classifyError(429, 'rate limit');
+  check('429 classified as rate', c429.kind === 'rate' && c429.label === providers.ERROR_LABELS.rate);
+  const corsErr = providers.classifyError(0, '', new Error('Blocked by CORS policy: Access-Control-Allow-Origin missing'));
+  check('explicit CORS message classified as cors-blocked', corsErr.kind === 'cors-blocked');
+  const netErr = providers.classifyError(0, '', new Error('Failed to fetch'));
+  check('generic fetch failure classified as network', netErr.kind === 'network' && netErr.kind !== 'cors-blocked');
+
   // 12. Provider: missing config and unreachable host fail cleanly
   const bad = await providers.testConnection({ baseURL: '', model: '', apiKey: '' });
   check('provider missing config fails cleanly', bad.ok === false && bad.status === 0);
@@ -126,6 +138,27 @@ function check(name, cond, detail) {
   global.fetch = async () => { throw new Error('Blocked by CORS policy: Access-Control-Allow-Origin missing'); };
   const corsFail = await providers.fetchModels({ baseURL: 'https://x/v1', apiKey: 'k' });
   check('fetchModels CORS block classified distinctly', corsFail.ok === false && /CORS|跨域/.test(corsFail.detail));
+
+  global.fetch = async () => ({ ok: false, status: 503, text: async () => 'upstream connect error or timeout' });
+  const models503 = await providers.fetchModels({ baseURL: 'https://x/v1', apiKey: 'k' });
+  check('fetchModels 503 returns server kind, status and failure time', models503.ok === false && models503.kind === 'server' && models503.status === 503 && typeof models503.failedAt === 'number');
+
+  global.fetch = originalFetch;
+
+  // App-level cache retention: failing refresh keeps prior models and selection, marks cached.
+  const AppCtor = window.NOVA.App;
+  const cacheApp = new AppCtor();
+  cacheApp.state.remoteModels = [{ id: 'm1', label: 'Model 1' }];
+  cacheApp.state.modelId = 'm1';
+  global.fetch = async () => ({ ok: false, status: 503, text: async () => 'upstream connect error or timeout' });
+  await cacheApp.refreshModels();
+  check('cached models and selection retained after failed refresh', cacheApp.state.remoteModels.length === 1 && cacheApp.state.modelId === 'm1');
+  check('failed refresh marks offline cache and server error', cacheApp.state.modelsCached === true && cacheApp.state.modelError && cacheApp.state.modelError.kind === 'server');
+  const savedTestKey = config.service.apiKey;
+  config.service.apiKey = 'k';
+  const cachedSource = cacheApp.modelSource();
+  check('remote state reports cached model unavailable', /离线缓存/.test(cacheApp.remoteModelState(cachedSource)));
+  config.service.apiKey = savedTestKey;
   global.fetch = originalFetch;
 
   // 13b. SSE parsing, request body order, retry eligibility, retry wrapper and model override
