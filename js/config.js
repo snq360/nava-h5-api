@@ -30,7 +30,9 @@
       memory: 'nova.memory',
       quota: 'nova.quota',
       wallet: 'nova.wallet',
-      model: 'nova.model'
+      model: 'nova.model',
+      modelCache: 'nova.model-cache',
+      modelStatus: 'nova.model-status'
     }
   };
 })();

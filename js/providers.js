@@ -8,6 +8,18 @@
   const cfg = window.NOVA_CONFIG;
   const REQUEST_TIMEOUT_MS = cfg.requestTimeoutMs;
   const RETRYABLE = new Set(['network', 'rate', 'server', 'timeout']);
+  const ERROR_LABELS = {
+    auth: '401 鉴权失败',
+    forbidden: '403 禁止访问',
+    rate: '429 限流',
+    server: '5xx 服务不可用',
+    'cors-blocked': 'CORS 跨域拦截',
+    network: '网络不可达',
+    timeout: '请求超时',
+    http: 'HTTP 错误',
+    config: '配置无效',
+    'no-source': '无可用远程服务'
+  };
 
   function normalizeBase(url) {
     return (url || '').trim().replace(/\/+$/, '');
@@ -16,19 +28,24 @@
   function classifyError(status, bodyText, err) {
     if (!status) {
       const msg = (err && err.message) || '';
-      if (/cors|access-control|cross-origin/i.test(msg)) {
-        return { kind: 'cors-blocked', message: '请求被浏览器跨域(CORS)策略拦截：上游响应缺少允许来源的响应头；前端无法绕过，已回退本地引擎。' };
+      if (/cors|access-control|cross-origin|cross origin/i.test(msg)) {
+        return {
+          kind: 'cors-blocked',
+          label: ERROR_LABELS['cors-blocked'],
+          message: '请求被浏览器跨域(CORS)策略拦截：上游响应缺少允许来源的响应头；前端无法绕过，已回退本地引擎。'
+        };
       }
       return {
         kind: 'network',
-        message: '请求未收到服务端响应：网络不可达、连接被重置，或跨域(CORS)被浏览器拦截（浏览器对这两类失败通常不暴露状态码）；已回退本地引擎。'
+        label: ERROR_LABELS.network,
+        message: '请求未收到服务端响应：网络不可达或连接被重置；浏览器不暴露状态码时，CORS 预检失败也可能表现为同类失败。已回退本地引擎。'
       };
     }
-    if (status === 401) return { kind: 'auth', message: '接口返回 401：服务密钥无效或缺失。' };
-    if (status === 403) return { kind: 'forbidden', message: '接口返回 403：访问被拒绝（地区或权限限制）。' };
-    if (status === 429) return { kind: 'rate', message: '接口返回 429：请求过于频繁或额度受限，请稍后重试。' };
-    if (status >= 500) return { kind: 'server', message: '接口返回 ' + status + '：服务端错误，稍后可重试。' };
-    return { kind: 'http', message: '接口返回 ' + status + '：' + (bodyText || '').slice(0, 120) };
+    if (status === 401) return { kind: 'auth', label: ERROR_LABELS.auth, message: '接口返回 401：服务密钥无效或缺失。' };
+    if (status === 403) return { kind: 'forbidden', label: ERROR_LABELS.forbidden, message: '接口返回 403：访问被拒绝（地区或权限限制）。' };
+    if (status === 429) return { kind: 'rate', label: ERROR_LABELS.rate, message: '接口返回 429：请求过于频繁或额度受限，请稍后重试。' };
+    if (status >= 500) return { kind: 'server', label: ERROR_LABELS.server, message: '接口返回 ' + status + '：上游服务暂时不可用（服务端错误），稍后可重试；这不等于浏览器 CORS 拦截。' };
+    return { kind: 'http', label: ERROR_LABELS.http, message: '接口返回 ' + status + '：' + (bodyText || '').slice(0, 120) };
   }
 
   function isRetryable(kind) {
@@ -89,14 +106,16 @@
       });
       if (!res.ok) {
         const body = await res.text().catch(() => '');
-        return { ok: false, status: res.status, models: [], detail: classifyError(res.status, body).message };
+        const failure = classifyError(res.status, body);
+        return { ok: false, status: res.status, kind: failure.kind, label: failure.label, detail: failure.message, failedAt: Date.now(), models: [] };
       }
       const json = await res.json().catch(() => null);
       const models = parseModels(json);
-      if (!models.length) return { ok: false, status: res.status, models: [], detail: '模型列表为空，或返回结构无法解析。' };
-      return { ok: true, status: res.status, models, detail: '已获取 ' + models.length + ' 个模型。' };
+      if (!models.length) return { ok: false, status: res.status, kind: 'empty', label: '模型列表为空', detail: '模型列表为空，或返回结构无法解析。', failedAt: Date.now(), models: [] };
+      return { ok: true, status: res.status, kind: 'ok', label: '模型已更新', models, detail: '已获取 ' + models.length + ' 个模型。' };
     } catch (e) {
-      return { ok: false, status: 0, models: [], detail: classifyError(0, '', e).message };
+      const failure = classifyError(0, '', e);
+      return { ok: false, status: 0, kind: failure.kind, label: failure.label, detail: failure.message, failedAt: Date.now(), models: [] };
     }
   }
 
@@ -247,6 +266,8 @@
 
   window.NOVA.providers = {
     REQUEST_TIMEOUT_MS,
+    ERROR_LABELS,
+    classifyError,
     parseModels,
     parseSSELine,
     isRetryable,
