@@ -10,7 +10,7 @@
   window.NOVA_CONFIG = {
     service: {
       label: '内置服务',
-      baseURL: 'https://apihub.agnes-ai.com/v1',
+      baseURL: 'https://apihub.agnes-ai.cn/v1',
       apiKey: local.apiKey || '',
       model: ''
     },
