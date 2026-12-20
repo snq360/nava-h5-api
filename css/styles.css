@@ -162,6 +162,8 @@ body {
 
 .agent-detail, .service-status, .setting-hint { color: var(--muted); font-size: 13px; margin: 0; }
 
+.setting-hint.error { color: var(--danger); }
+
 .task-toolbar { display: flex; gap: 10px; flex-wrap: wrap; }
 
 .task-list { display: flex; flex-direction: column; gap: 10px; }
